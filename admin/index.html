@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ProSpark Admin Panel</title>
+    <style>
+        :root { --primary: #1E40AF; --accent: #FBBF24; }
+        body { font-family: 'Segoe UI', sans-serif; background: #f4f6f9; margin: 0; padding: 2rem; }
+        .container { max-width: 900px; margin: 0 auto; background: white; border-radius: 16px; padding: 2rem; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
+        h1 { color: var(--primary); text-align: center; margin-bottom: 2rem; }
+        .form-group { margin-bottom: 1.5rem; }
+        label { display: block; margin-bottom: 0.5rem; font-weight: 600; }
+        input, textarea, select { width: 100%; padding: 0.8rem; border: 2px solid #ddd; border-radius: 8px; }
+        .btn { background: var(--primary); color: white; padding: 0.8rem 1.5rem; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; }
+        .btn:hover { background: #1e3a8a; }
+        .preview { margin-top: 1rem; border-radius: 12px; max-height: 200px; object-fit: cover; }
+        .works-list { margin-top: 3rem; }
+        .work-item { border: 1px solid #eee; padding: 1rem; border-radius: 12px; margin-bottom: 1rem; display: flex; gap: 1rem; }
+        .work-thumb { width: 80px; height: 80px; object-fit: cover; border-radius: 8px; }
+        .delete-btn { background: #dc2626; color: white; border: none; padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>ProSpark Admin Panel</h1>
+        <p style="text-align:center; color:#64748b;">Upload photos/videos → instantly appear on homepage</p>
+
+        <form id="uploadForm" enctype="multipart/form-data">
+            <div class="form-group">
+                <label>Title *</label>
+                <input type="text" id="title" required />
+            </div>
+            <div class="form-group">
+                <label>Description *</label>
+                <textarea id="description" rows="3" required></textarea>
+            </div>
+            <div class="form-group">
+                <label>Date *</label>
+                <input type="date" id="date" required />
+            </div>
+            <div class="form-group">
+                <label>Location *</label>
+                <input type="text" id="location" required placeholder="Riverside, CA" />
+            </div>
+            <div class="form-group">
+                <label>Media (Photo or Video) *</label>
+                <input type="file" id="media" accept="image/*,video/*" required />
+                <img id="preview" class="preview" style="display:none;" />
+                <video id="videoPreview" class="preview" style="display:none;" controls></video>
+            </div>
+            <button type="submit" class="btn">Upload & Publish</button>
+        </form>
+
+        <div class="works-list">
+            <h2>Current Projects</h2>
+            <div id="worksList"></div>
+        </div>
+    </div>
+
+    <script>
+// CONFIG — REPLACE WITH YOUR SUPABASE
+const SUPABASE_URL = 'https://vqwxcdrfkxncxdersxey.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZxd3hjZHJma3huY3hkZXJzeGV5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjMwOTE3NzQsImV4cCI6MjA3ODY2Nzc3NH0.t-LRxKB2NlLldfJBKOtGor042dvAtMR0lw_zAVf69vc';
+const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+async function loadWorks() {
+    const { data } = await supabase.from('works').select().order('id', { ascending: false });
+    const list = document.getElementById('worksList');
+    list.InnerHTML = data.map((w, i) => `
+        <div class="work-item">
+            <img src="${w.url}" class="work-thumb" />
+            <div style="flex:1;">
+                <strong>${w.title}</strong><br>
+                <small>${w.date} • ${w.location}</small>
+            </div>
+            <button class="delete-btn" onclick="deleteWork(${w.id})">Delete</button>
+        </div>
+    `).join('');
+}
+
+document.getElementById('uploadForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const file = document.getElementById('media').files[0];
+    const title = document.getElementById('title').value;
+    const desc = document.getElementById('description').value;
+    const date = document.getElementById('date').value;
+    const loc = document.getElementById('location').value;
+
+    // Upload file
+    const fileExt = file.name.split('.').pop();
+    const fileName = `${Date.now()}-${Math.random().toString(36).substr(2, 9)}.${fileExt}`;
+    const { data: fileData, error: fileError } = await supabase.storage
+        .from('works-media')
+        .upload(fileName, file);
+
+    if (fileError) return alert('Upload failed: ' + fileError.message);
+
+    const fileUrl = `${SUPABASE_URL}/storage/v1/object/public/works-media/${fileName}`;
+
+    // Save to DB
+    const { error } = await supabase.from('works').insert({
+        title, description: desc, date, location: loc, url: fileUrl, type: file.type.startsWith('video/') ? 'video' : 'image'
+    });
+
+    if (error) alert('Save failed: ' + error.message);
+    else {
+        alert('Uploaded! Live on site now.');
+        loadWorks();
+        e.target.reset();
+    }
+});
+
+window.deleteWork = async (id) => {
+    if (!confirm('Delete?')) return;
+    await supabase.from('works').delete().eq('id', id);
+    loadWorks();
+};
+
+// Load Supabase SDK
+const script = document.createElement('script');
+script.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
+script.onload = loadWorks;
+document.head.appendChild(script);
+</script>
+</body>
+</html>
